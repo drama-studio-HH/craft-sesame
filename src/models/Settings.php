@@ -14,7 +14,7 @@ class Settings extends Model
     public string $logoSource = '{"type":"asset"}';
     // lifetime, in seconds
     public int $lifetime = 15 * 60;
-    public ?string $redirectUrl;
+    public ?string $redirectUrl = null;
 
     // some settings are configured as multiline strings
     // credit: https://github.com/verbb/knock-knock/blob/craft-5/src/models/Settings.php#L77
@@ -24,11 +24,7 @@ class Settings extends Model
             return implode(PHP_EOL, $this->$setting);
         }
 
-        if (is_string((string)$this->$setting)) {
-            return (string)$this->$setting;
-        }
-
-        return '';
+        return (string)$this->$setting;
     }
 
     public function getAllowedHosts(): array
@@ -59,5 +55,4 @@ class Settings extends Model
 
         return [];
     }
-
 }

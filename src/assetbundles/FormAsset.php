@@ -6,7 +6,6 @@ use craft\web\AssetBundle;
 
 class FormAsset extends AssetBundle
 {
-
     public function init(): void
     {
         $this->sourcePath = '@thedrama/craftsesame/resources/dist';
@@ -17,7 +16,7 @@ class FormAsset extends AssetBundle
 
         // require the frontend JS to be a module
         $this->js = [
-            ['js/form.js', 'type' => 'module']
+            ['js/form.js', 'type' => 'module'],
         ];
 
         parent::init();

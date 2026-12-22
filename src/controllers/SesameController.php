@@ -34,7 +34,7 @@ class SesameController extends Controller
             throw new BadRequestHttpException("Request missing required body param");
         }
 
-        /** @var $authService \thedrama\craftsesame\services\AuthenticationService */
+        /** @var \thedrama\craftsesame\services\AuthenticationService $authService */
         $authService = Sesame::getInstance()->authenticationService;
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -52,7 +52,7 @@ class SesameController extends Controller
                 $this->request->setBodyParams(array_merge($this->request->getBodyParams(), [
                     // if the user is ever meant to log in with a password, they will need to request a new password eventually...
                     'password' => $authService->getToken(16),
-                    'sendActivationEmail' => false
+                    'sendActivationEmail' => false,
                 ]));
                 // execute Craft's native save-user action
                 Craft::$app->runAction('users/save-user');
@@ -75,7 +75,7 @@ class SesameController extends Controller
     // render template for user to confirm their login
     public function actionLoginTemplate(string $token): ?Response
     {
-        /** @var $authService \thedrama\craftsesame\services\AuthenticationService */
+        /** @var \thedrama\craftsesame\services\AuthenticationService $authService */
         $authService = Sesame::getInstance()->authenticationService;
 
         $authRecord = AuthenticationRecord::findOne(['token' => $token]);
@@ -97,7 +97,7 @@ class SesameController extends Controller
 
         $token = $this->request->getRequiredBodyParam('token');
 
-        /** @var $authService \thedrama\craftsesame\services\AuthenticationService */
+        /** @var \thedrama\craftsesame\services\AuthenticationService $authService */
         $authService = Sesame::getInstance()->authenticationService;
 
         $authRecord = AuthenticationRecord::findOne(['token' => $token]);
@@ -112,5 +112,4 @@ class SesameController extends Controller
             return $this->renderTemplate('sesame/login-failure', ['errors' => $loginResponse->errors]);
         }
     }
-
 }

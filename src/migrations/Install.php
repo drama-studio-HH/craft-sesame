@@ -7,9 +7,8 @@ use thedrama\craftsesame\helpers\Table;
 
 class Install extends Migration
 {
-
     // these tables should be cleaned up when this plugin is uninstalled
-    const TABLES = [
+    public const TABLES = [
         Table::AUTHENTICATION,
         Table::SETTINGS,
     ];

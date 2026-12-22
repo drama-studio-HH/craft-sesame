@@ -9,7 +9,6 @@ use craft\enums\CmsEdition;
 use craft\events\PluginEvent;
 use craft\events\RegisterTemplateRootsEvent;
 use craft\events\RegisterUrlRulesEvent;
-use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 use craft\services\Plugins;
 use craft\web\twig\variables\CraftVariable;
@@ -27,6 +26,9 @@ use yii\base\Event;
  *
  * @method static Sesame getInstance()
  * @method Settings getSettings()
+ * @property-read AuthenticationService $authenticationService
+ * @property-read SettingsService $settingsService
+ * @property-read RenderService $renderService
  */
 class Sesame extends Plugin
 {
@@ -68,7 +70,7 @@ class Sesame extends Plugin
 
     private function _attachEventHandlers(): void
     {
-        Event::on(Plugins::class, Plugins::EVENT_AFTER_INSTALL_PLUGIN, function (PluginEvent $event) {
+        Event::on(Plugins::class, Plugins::EVENT_AFTER_INSTALL_PLUGIN, function(PluginEvent $event) {
             if ($event->plugin !== $this) {
                 return;
             }
@@ -88,21 +90,21 @@ class Sesame extends Plugin
 
     private function _registerTemplateRoots(): void
     {
-        Event::on(View::class, View::EVENT_REGISTER_SITE_TEMPLATE_ROOTS, function (RegisterTemplateRootsEvent $event) {
+        Event::on(View::class, View::EVENT_REGISTER_SITE_TEMPLATE_ROOTS, function(RegisterTemplateRootsEvent $event) {
             $event->roots['sesame'] = $this->getBasePath() . DIRECTORY_SEPARATOR . 'templates/_special';
         });
     }
 
     private function _registerCpRoutes(): void
     {
-        Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_CP_URL_RULES, function (RegisterUrlRulesEvent $event) {
+        Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_CP_URL_RULES, function(RegisterUrlRulesEvent $event) {
             $event->rules['sesame/settings'] = 'sesame/settings/settings';
         });
     }
 
     private function _registerSiteRoutes(): void
     {
-        Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_SITE_URL_RULES, function (RegisterUrlRulesEvent $event) {
+        Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_SITE_URL_RULES, function(RegisterUrlRulesEvent $event) {
             $event->rules['sesame/<token:[A-Za-z0-9_-]{32}>'] = 'sesame/sesame/login-template';
         });
     }

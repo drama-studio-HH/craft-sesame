@@ -6,7 +6,6 @@ use craft\web\AssetBundle;
 
 class FrontendAsset extends AssetBundle
 {
-
     public function init(): void
     {
         $this->sourcePath = '@thedrama/craftsesame/resources/dist';
@@ -17,7 +16,7 @@ class FrontendAsset extends AssetBundle
 
         // require the frontend JS to be a module
         $this->js = [
-            ['js/frontend.js', 'type' => 'module']
+            ['js/frontend.js', 'type' => 'module'],
         ];
 
         parent::init();

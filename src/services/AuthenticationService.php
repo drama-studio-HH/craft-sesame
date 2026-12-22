@@ -87,7 +87,7 @@ class AuthenticationService extends Component
             $record->dateCreated = new DateTime();
 
             $template = Craft::$app->view->renderTemplate('sesame/email/login', [
-                'token' => $token
+                'token' => $token,
             ]);
 
             $templateEvent = new ModifyTemplateEvent([
@@ -106,7 +106,7 @@ class AuthenticationService extends Component
                 ->setHtmlBody($template);
 
             $mailEvent = new MailEvent([
-                'mail' => $mail
+                'mail' => $mail,
             ]);
 
             // allow other plugins to make modifications to the sent mail
@@ -151,7 +151,6 @@ class AuthenticationService extends Component
     // log the user in, and consume the token if the login was successful
     public function login(AuthenticationRecord $authRecord): bool
     {
-
         $user = Craft::$app->getUsers()->getUserById($authRecord->userId);
 
         $success = Craft::$app->getUser()->login($user);
@@ -184,5 +183,4 @@ class AuthenticationService extends Component
         // TODO: decide if logging the user in but failing to do so should consume the token
         return false;
     }
-
 }

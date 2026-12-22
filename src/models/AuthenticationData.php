@@ -17,6 +17,6 @@ class AuthenticationData extends Model
 
     public function getIsExpired(): bool
     {
-        return $this->tokenUsed || $this->dateCreated->add(new DateInterval('PT'.$this->lifetime.'S')) < new DateTime();
+        return $this->tokenUsed || $this->dateCreated->add(new DateInterval('PT' . $this->lifetime . 'S')) < new DateTime();
     }
 }
