@@ -2,188 +2,213 @@
 
 namespace thedrama\craftsesame\services;
 
-use Craft;
-use craft\elements\User;
-use DateTime;
+use CraftCms\Cms\Cms;
+use CraftCms\Cms\Edition;
+use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Cms\Support\Facades\Sites;
+use CraftCms\Cms\Support\Facades\Users;
+use CraftCms\Cms\Support\Str;
+use CraftCms\Cms\User\Elements\User;
+use CraftCms\Cms\View\TemplateMode;
 use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Contracts\Mail\Factory as MailFactory;
+use Illuminate\Support\Facades\Log;
 use thedrama\craftsesame\events\LoginEvent;
 use thedrama\craftsesame\events\MailEvent;
 use thedrama\craftsesame\events\ModifyTemplateEvent;
 use thedrama\craftsesame\events\RegisterAllowedHostsEvent;
+use thedrama\craftsesame\mail\LoginMail;
 use thedrama\craftsesame\models\AuthenticationResponse;
 use thedrama\craftsesame\models\LoginRequestResponse;
 use thedrama\craftsesame\records\AuthenticationRecord;
-use thedrama\craftsesame\Sesame;
-use yii\base\Component;
+use Throwable;
 use function CraftCms\Cms\craftAuth;
+use function CraftCms\Cms\t;
+use function CraftCms\Cms\template;
 
-class AuthenticationService extends Component
+class AuthenticationService
 {
-    public const EVENT_REGISTER_ALLOWED_HOSTS_EVENT = 'registerAllowedHosts';
-    public const EVENT_MODIFY_TEMPLATE_EVENT = 'modifyTemplate';
-    public const EVENT_BEFORE_SEND_MAIL_EVENT = 'beforeSendMail';
-    public const EVENT_AFTER_LOGIN_EVENT = 'afterLogin';
+    public function __construct(
+        private readonly SettingsService $settingsService,
+    ) {
+    }
 
-    // use Craft's random string method for generating tokens, for URL tokens and for user passwords
+    // random URL-safe token, for the login links
     public function getToken(int $length = 32): string
     {
-        return Craft::$app->getSecurity()->generateRandomString($length);
+        return Str::random($length);
     }
 
     // check if a given email can login or register
     public function requestLogin(string $email): LoginRequestResponse
     {
         // a user could already exist for the given email
-        $user = Craft::$app->getUsers()->getUserByUsernameOrEmail($email);
+        $user = Users::getUserByUsernameOrEmail($email);
 
-        $response = new LoginRequestResponse();
-        $settings = Sesame::getInstance()->settingsService->getSettings();
+        // a user could have previously registered with a domain which since then has been removed from the allowed hosts list
+        // in this case, they should still be allowed to log in
+        if ($user) {
+            return new LoginRequestResponse(success: true, user: $user);
+        }
+
+        $settings = $this->settingsService->getSettings();
 
         // if the email does not have an associated user, and user registration is not allowed, fail
-        if (!$user && !$settings->allowUserRegistration) {
-            $response->success = false;
-            return $response;
+        if (!$settings->allowUserRegistration) {
+            return new LoginRequestResponse(success: false);
         }
-
-        $config = Craft::$app->config->getConfigFromFile('sesame');
-        $allowedHosts = array_merge($config['allowedHosts'] ?? [], $settings->getAllowedHosts());
-
-        $event = new RegisterAllowedHostsEvent([
-            'hosts' => $allowedHosts,
-        ]);
 
         // allow other plugins or modules to modify the allowed hosts
-        $this->trigger(self::EVENT_REGISTER_ALLOWED_HOSTS_EVENT, $event);
-        $allowedHosts = $event->hosts;
+        $event = new RegisterAllowedHostsEvent(
+            hosts: array_values(array_unique(array_merge(
+                (array)config('craft.sesame.allowedHosts', []),
+                $settings->getAllowedHosts(),
+            ))),
+            email: $email,
+        );
+        event($event);
 
-        // empty list for allowed hosts implies that any email domain is allowed
-        if (count($allowedHosts) == 0) {
-            $response->success = true;
-        } else {
-            // retrieve the TLD from the email address, and check for its presence in the configured hosts
-            $hostParts = explode('.', substr($email, strrpos($email, '@') + 1));
-            $response->success = in_array(join('.', array_slice($hostParts, -2, 2)), $allowedHosts);
-        }
-
-        if ($user) {
-            $response->user = $user;
-            // a user could have previously registered with a domain which since then has been removed from the allowed hosts list
-            // in this case, they should still be allowed to log in
-            $response->success = true;
-        }
-
-        return $response;
+        return new LoginRequestResponse(success: $this->isAllowedHost($email, $event->hosts));
     }
 
-    // persist the authentication request to the database, and send the Login mail
+    // empty list for allowed hosts implies that any email domain is allowed
+    public function isAllowedHost(string $email, array $allowedHosts): bool
+    {
+        if ($allowedHosts === []) {
+            return true;
+        }
+
+        // compare the last two labels of the email's domain (e.g. `mail.thedrama.de` → `thedrama.de`) with the configured hosts
+        $hostParts = explode('.', mb_strtolower(substr($email, strrpos($email, '@') + 1)));
+        $host = implode('.', array_slice($hostParts, -2, 2));
+
+        return in_array($host, array_map('mb_strtolower', $allowedHosts), true);
+    }
+
+    /**
+     * Creates a pending user for the email. The user is activated with their first login,
+     * which proves that the email belongs to them. Returns null if the user couldn't be saved.
+     */
+    public function registerUser(string $email): ?User
+    {
+        $user = new User();
+        $user->email = $email;
+        if (!Cms::config()->users->useEmailAsUsername) {
+            $user->username = $email;
+        }
+        $user->pending = true;
+        // keep track of which site they registered from, as Craft's own registration does
+        $user->affiliatedSiteId = Sites::getCurrentSite()->id;
+
+        if (Edition::isAtLeast(Edition::Pro)) {
+            // the default user group, so that conditions based on user groups apply to them right away
+            $user->setGroups(Users::getDefaultUserGroups($user));
+        }
+
+        if (!Elements::saveElement($user)) {
+            Log::warning('Sesame couldn’t register a user: ' . $user->errors()->toJson());
+
+            return null;
+        }
+
+        if (Edition::isAtLeast(Edition::Pro)) {
+            Users::assignUserToDefaultGroup($user);
+        }
+
+        return $user;
+    }
+
+    // persist the authentication request to the database, and send the login mail
     public function storeAuth(string $email): void
     {
-        $user = User::find()->email($email)->one();
-        $settings = Sesame::getInstance()->settingsService->getSettings();
-        $token = $this->getToken();
-        if ($user) {
-            $record = new AuthenticationRecord();
-            $record->userId = $user->id;
-            $record->token = $token;
-            $record->lifetime = $settings->lifetime; // load the lifetime from the plugin settings
-            $record->dateCreated = new DateTime();
+        $user = Users::getUserByUsernameOrEmail($email);
 
-            $template = Craft::$app->view->renderTemplate('sesame/email/login', [
-                'token' => $token,
-            ]);
-
-            $templateEvent = new ModifyTemplateEvent([
-                'template' => $template,
-            ]);
-
-            // allow other plugins to make modifications to the email template
-            $this->trigger(self::EVENT_MODIFY_TEMPLATE_EVENT, $templateEvent);
-            $template = $templateEvent->template;
-
-            $mail = Craft::$app
-                ->getMailer()
-                ->compose()
-                ->setTo($email)
-                ->setSubject(Craft::t('sesame', 'Your Login for {siteName}', ['siteName' => Craft::$app->getSites()->currentSite->name]))
-                ->setHtmlBody($template);
-
-            $mailEvent = new MailEvent([
-                'mail' => $mail,
-            ]);
-
-            // allow other plugins to make modifications to the sent mail
-            $this->trigger(self::EVENT_BEFORE_SEND_MAIL_EVENT, $mailEvent);
-            $mail = $mailEvent->mail;
-
-            $mail->send();
-
-            $record->save(false);
+        if (!$user || !$user->email) {
+            return;
         }
+
+        $settings = $this->settingsService->getSettings();
+        $token = $this->getToken();
+
+        $template = template('sesame/email/login', [
+            'token' => $token,
+        ], TemplateMode::Site);
+
+        // allow other plugins to make modifications to the email template
+        event($templateEvent = new ModifyTemplateEvent(template: $template, token: $token));
+
+        $mail = new LoginMail(
+            body: $templateEvent->template,
+            subject: t('Your Login for {siteName}', ['siteName' => Sites::getCurrentSite()->getName()], 'sesame'),
+        );
+        $mail->to($user->email);
+        $mail->siteId = Sites::getCurrentSite()->id;
+
+        // allow other plugins to make modifications to the sent mail
+        event($mailEvent = new MailEvent(mail: $mail));
+
+        $mailEvent->mail->send(app(MailFactory::class));
+
+        $record = new AuthenticationRecord();
+        $record->userId = $user->id;
+        $record->token = $token;
+        $record->lifetime = $settings->lifetime;
+        $record->save();
     }
 
     // for a given auth record, check if it can authenticate
     public function handleAuthRequest(?AuthenticationRecord $authRecord): AuthenticationResponse
     {
-        $response = new AuthenticationResponse();
-
         if (!$authRecord) {
-            $response->success = false;
-            $response->errors[] = ['message' => 'The specified token does not exist.'];
-            return $response;
+            return new AuthenticationResponse(errors: [['message' => t('The specified token does not exist.', category: 'sesame')]]);
         }
 
         if ($authRecord->tokenUsed) {
-            $response->success = false;
-            $response->errors[] = ['message' => 'The specified token is already used.'];
-            return $response;
+            return new AuthenticationResponse(errors: [['message' => t('The specified token is already used.', category: 'sesame')]]);
         }
 
         if ($authRecord->getIsExpired()) {
-            $response->success = false;
-            $response->errors[] = ['message' => 'The specified token is expired.'];
-            return $response;
+            return new AuthenticationResponse(errors: [['message' => t('The specified token is expired.', category: 'sesame')]]);
         }
 
-        $response->success = true;
-        $response->redirectUrl = Sesame::getInstance()->settingsService->getRedirectUrl();
-
-        return $response;
+        return new AuthenticationResponse(success: true, redirectUrl: $this->settingsService->getRedirectUrl());
     }
 
     // log the user in, and consume the token if the login was successful
     public function login(AuthenticationRecord $authRecord): bool
     {
-        $user = Craft::$app->getUsers()->getUserById($authRecord->userId);
-
-        // Craft 6: user elements no longer implement yii\web\IdentityInterface,
-        // so log in through Craft's Laravel auth guard (as Craft's own login controller does)
+        $user = Users::getUserById($authRecord->userId);
         $guard = craftAuth();
-        $success = $user !== null
-            && $guard instanceof StatefulGuard
-            && $guard->loginUsingId($user->id) !== false;
 
-        $loginEvent = new LoginEvent([
-            'user' => $user,
-            'success' => $success,
-        ]);
+        if (!$user || $user->suspended || !$guard instanceof StatefulGuard) {
+            return false;
+        }
+
+        // the login link proves that the email belongs to the user, so a pending (or deactivated) user can be activated
+        if (!$user->active) {
+            try {
+                Users::activateUser($user);
+            } catch (Throwable $e) {
+                Log::warning("Sesame couldn’t activate user $user->id: {$e->getMessage()}");
+
+                return false;
+            }
+        }
+
+        $success = $guard->loginUsingId($user->id) !== false;
 
         // let plugins decide if the login attempt should be successful or not
-        $this->trigger(self::EVENT_AFTER_LOGIN_EVENT, $loginEvent);
-        $success = $loginEvent->success;
+        event($loginEvent = new LoginEvent(user: $user, success: $success));
 
-        if ($success) {
+        if ($loginEvent->success) {
             $authRecord->tokenUsed = true;
-            $authRecord->save(false);
-            $userSettings = Craft::$app->getProjectConfig()->get('users') ?? [];
-            $requireEmailVerification = $userSettings['requireEmailVerification'] ?? true;
-            if ($requireEmailVerification && !$user->suspended) {
-                Craft::$app->getUsers()->activateUser($user);
-            }
+            $authRecord->save();
+
             return true;
         }
 
         // log the user out if they were successfully logged in but deemed a failure by an event
-        if ($guard instanceof StatefulGuard && $guard->check()) {
+        if ($guard->check()) {
             $guard->logout();
         }
 

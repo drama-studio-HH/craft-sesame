@@ -2,13 +2,5 @@ parameters:
     level: 4
     paths:
         - src
-    bootstrapFiles:
-        - tests/phpstan/bootstrap.php
-    scanFiles:
-        - vendor/craftcms/yii2-adapter/legacy/Craft.php
-        - vendor/yiisoft/yii2/Yii.php
-    # Stubs from craftcms/phpstan type Craft::$app as the legacy (adapter) web/console application
-    stubFiles:
-        - vendor/craftcms/phpstan/stubs/BaseYii.stub
-        - vendor/craftcms/phpstan/stubs/console/Application.stub
-        - vendor/craftcms/phpstan/stubs/web/Application.stub
+        - routes
+        - database

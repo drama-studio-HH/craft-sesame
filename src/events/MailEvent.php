@@ -2,9 +2,15 @@
 
 namespace thedrama\craftsesame\events;
 
-use craft\base\Event;
+use thedrama\craftsesame\mail\LoginMail;
 
-class MailEvent extends Event
+/**
+ * Dispatched before the login mail is sent. Listeners can change `$mail`, e.g. its subject or recipients.
+ */
+class MailEvent
 {
-    public mixed $mail = null;
+    public function __construct(
+        public LoginMail $mail,
+    ) {
+    }
 }

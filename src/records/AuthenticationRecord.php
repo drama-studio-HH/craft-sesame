@@ -2,31 +2,42 @@
 
 namespace thedrama\craftsesame\records;
 
-use craft\db\ActiveRecord;
-use DateInterval;
-use DateTime;
-use DateTimeZone;
+use Carbon\CarbonInterface;
+use CraftCms\Cms\Shared\BaseModel;
 
-// see migrations/Install.php for which fields this record has
 /**
+ * A login link sent by mail (see database/migrations/Install.php for the table).
+ *
  * @property int $id
  * @property string $token
  * @property int $userId
-  * @property string|\DateTime $dateCreated
- * @property string|\DateTime $dateUpdated
- * @property int $lifetime
+ * @property CarbonInterface $dateCreated
+ * @property CarbonInterface $dateUpdated
+ * @property int $lifetime in seconds
  * @property bool $tokenUsed
  */
-class AuthenticationRecord extends ActiveRecord
+class AuthenticationRecord extends BaseModel
 {
-    public static function tableName(): string
+    public const string TABLE = 'sesame_authentication';
+
+    protected $table = self::TABLE;
+
+    protected function casts(): array
     {
-        return '{{%sesame_authentication}}';
+        return [
+            'userId' => 'integer',
+            'lifetime' => 'integer',
+            'tokenUsed' => 'boolean',
+        ];
+    }
+
+    public static function findByToken(string $token): ?self
+    {
+        return static::query()->where('token', $token)->first();
     }
 
     public function getIsExpired(): bool
     {
-        $dateCreated = DateTime::createFromFormat('Y-m-d H:i:s', $this->dateCreated, new DateTimeZone('UTC'));
-        return $this->tokenUsed || $dateCreated->add(new DateInterval('PT' . $this->lifetime . 'S')) < new DateTime();
+        return $this->tokenUsed || $this->dateCreated->copy()->addSeconds($this->lifetime)->isPast();
     }
 }

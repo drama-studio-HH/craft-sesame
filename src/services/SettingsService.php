@@ -2,82 +2,75 @@
 
 namespace thedrama\craftsesame\services;
 
-use Craft;
-use craft\elements\Asset;
-use craft\helpers\Json;
+use CraftCms\Cms\Asset\Elements\Asset;
+use CraftCms\Cms\Cms;
+use CraftCms\Cms\Support\Facades\Sites;
+use CraftCms\Cms\Support\Json;
+use CraftCms\Cms\Support\Url;
 use thedrama\craftsesame\models\Settings;
 use thedrama\craftsesame\records\SettingsRecord;
-use yii\base\Component;
+use thedrama\craftsesame\Sesame;
 
-class SettingsService extends Component
+class SettingsService
 {
     // return settings from the settings record, or the default settings record if it doesn't exist
     public function getSettings(): Settings
     {
         $settingsRecord = $this->getSettingsRecord();
-        return new Settings([
-            'allowUserRegistration' => $settingsRecord->allowUserRegistration,
-            'allowedHosts' => $settingsRecord->allowedHosts,
-            'logoSource' => $settingsRecord->logoSource,
-            'lifetime' => $settingsRecord->lifetime,
-            'redirectUrl' => $settingsRecord->redirectUrl,
-        ]);
+
+        return new Settings(
+            allowUserRegistration: $settingsRecord->allowUserRegistration,
+            allowedHosts: $settingsRecord->allowedHosts,
+            logoSource: $settingsRecord->logoSource,
+            lifetime: $settingsRecord->lifetime,
+            redirectUrl: $settingsRecord->redirectUrl,
+        );
     }
 
-    // return the settings record for the current or primary site if it exists, else load default values
+    // return the settings record for the current or primary site if it exists, else a new record with the default values
     public function getSettingsRecord(): SettingsRecord
     {
-        $site = Craft::$app->getSites()->getCurrentSite() ?? Craft::$app->getSites()->getPrimarySite();
+        $siteId = Sites::getCurrentSite()->id;
 
-        $defaultRecord = new SettingsRecord([
-            'allowUserRegistration' => true,
-            'siteId' => $site->id,
-            'logoSource' => '{"type":"asset"}',
-            'lifetime' => 15 * 60,
-        ]);
-
-        return SettingsRecord::findOne(['siteId' => $site->id]) ?? $defaultRecord;
+        return SettingsRecord::query()->firstOrNew(['siteId' => $siteId]);
     }
 
-    // update the settings from the settings controller
+    /**
+     * Saves the settings from the settings screen.
+     *
+     * @param array{allowUserRegistration: bool, allowedHosts: ?string, logoId: int[], lifetime: int, redirectUrl: ?string} $settings
+     */
     public function saveSettings(array $settings): bool
     {
         $settingsRecord = $this->getSettingsRecord();
 
-        $settingsRecord->allowUserRegistration = (bool)$settings['allowUserRegistration'];
-
+        $settingsRecord->allowUserRegistration = $settings['allowUserRegistration'];
         $settingsRecord->allowedHosts = $settings['allowedHosts'];
-
         $settingsRecord->logoSource = Json::encode([
             'type' => 'asset',
-            'elements' => $settings['logoId'],
+            // stored as a list of ID strings, as Sesame 1.x did
+            'elements' => array_map('strval', $settings['logoId']),
         ]);
-
         $settingsRecord->lifetime = $settings['lifetime'];
-
         $settingsRecord->redirectUrl = $settings['redirectUrl'];
 
         return $settingsRecord->save();
     }
 
-    // return the user-configured logo URL, or use the published SVG URL
+    // return the user-configured logo URL, or the published Sesame logo
     public function getLogoUrl(): string
     {
-        $settings = $this->getSettings();
-        $logoSource = $settings->getLogoSourceAsArray();
+        $logoId = $this->getSettings()->getLogoId();
+        $logo = $logoId ? Asset::find()->id($logoId)->status(null)->first() : null;
 
-        return ($logoSource['elements'] ?? null) ?
-            Asset::findOne(['id' => $logoSource['elements']])->url :
-            Craft::$app->assetManager->getPublishedUrl('@thedrama/craftsesame/resources/dist/svg/icon.svg', true);
+        return $logo?->getUrl() ?? Sesame::getInstance()->asset('dist/svg/icon.svg');
     }
 
-    // redirect URL from the settings, or the base URL for the current or primary site
+    // redirect URL from the settings, else the postLoginRedirect config setting, else the base URL of the current site
     public function getRedirectUrl(): string
     {
-        $settings = $this->getSettings();
-        $sitesService = Craft::$app->getSites();
-        $generalConfig = Craft::$app->getConfig()->getGeneral();
-        $redirectUrl = $generalConfig->getPostLoginRedirect();
-        return $settings->redirectUrl ?? ($redirectUrl == '' ? ($sitesService->currentSite ?? $sitesService->primarySite)->baseUrl : $redirectUrl);
+        $url = $this->getSettings()->redirectUrl ?: Cms::config()->getPostLoginRedirect();
+
+        return Url::isAbsoluteUrl($url) ? $url : Url::siteUrl($url);
     }
 }

@@ -11,7 +11,7 @@ Sesame is a lightweight Craft CMS plugin that enables password-less authenticati
 
 Sesame requires the **Pro** edition of Craft CMS.
 
-Sesame 2.x runs on Craft 6 through the [Yii2 adapter](https://craftcms.com/docs/6.x/extend/adapter.html) (`craftcms/yii2-adapter`), which it requires as a dependency. Note that the adapter requires `symfony/mailer` 7.x, so Composer may downgrade `symfony/mailer` and `symfony/mime` from 8.x to 7.4 when you install Sesame (run `composer require` with `-W` if Composer refuses).
+Sesame 2.x is a native Craft 6 plugin (a Laravel service provider). It doesn't need the [Yii2 adapter](https://craftcms.com/docs/6.x/extend/adapter.html).
 
 > [!WARNING]
 > Craft 6 is still in beta. Do not use Sesame 2.x in production before Craft 6 is stable.
@@ -23,7 +23,7 @@ Require the plugin with Composer, then install it.
 **Craft 6 (Sesame 2.x)**
 
 ```bash
-composer require thedrama/craft-sesame:^2.0 -W
+composer require thedrama/craft-sesame:^2.0
 php artisan craft:plugin:install sesame
 ```
 
@@ -34,7 +34,9 @@ composer require thedrama/craft-sesame:^1.0
 php craft plugin/install sesame
 ```
 
-On installation, Sesame updates Craft's user settings (on Craft Pro): it enables public registration (`allowPublicRegistration`) and turns off email verification (`requireEmailVerification`), since the magic link already proves that the user owns the email address.
+Sesame's CSS, JS and logo are published to `public/vendor/thedrama/craft-sesame/` when the plugin is installed, and again by `php artisan craft:setup:publish`, which Craft projects run after every `composer install`.
+
+Sesame 2.x registers new users itself, independent of Craft's public registration settings: a new user is created as pending (in the default user group, if one is set) and activated with their first login, since the login link proves that they own the email address.
 
 ## Usage
 
@@ -69,7 +71,9 @@ The login link points to `/sesame/<token>`. Sesame renders the site template **`
 
 The user clicks the button to log in. Afterwards, they are redirected to the configured redirect URL (see [Settings](#settings)).
 
-Sesame ships its own templates for the remaining pages (`sesame/register-success`, `sesame/register-failure`, `sesame/login-failure`) and for the email (`sesame/email/login`). You can override any of them by placing a template with the same path in your site's templates folder.
+Sesame ships its own templates for the error page (`sesame/login-failure`) and for the email (`sesame/email/login`). You can override them by placing a template with the same path in your site's templates folder.
+
+Your own templates can add Sesame's CSS and JS with `{% do craft.sesame.registerAssets('form') %}` (or `'frontend'` for the standalone page styles), and show the login messages with `craft.sesame.toasts`.
 
 ### Template variable
 
@@ -79,12 +83,14 @@ Sesame ships its own templates for the remaining pages (`sesame/register-success
 |---|---|
 | `renderLoginForm(options)` | Renders the login/registration form (see above). |
 | `renderLoginButton(options)` | Renders the login button for a token (see above). |
+| `registerAssets(bundle)` | Adds Sesame's CSS and JS to the page: `form` (default) or `frontend`. |
+| `toasts` | The messages of the last login request, by key (`register__success`, `register__danger`, `alreadyLoggedIn`). |
 | `settings` | The plugin settings for the current site. |
 | `logoUrl` | The URL of the configured logo, or the Sesame logo. |
 
 ## Settings
 
-Go to **Sesame → Settings** in the control panel. Settings are stored per site.
+Go to **Settings → Plugins → Sesame** in the control panel (`admin/sesame/settings`). Only admins can open it. Settings are stored per site in the database, not in the project config, so they can be changed on environments where `allowAdminChanges` is off.
 
 | Setting | Description | Default |
 |---|---|---|
@@ -108,27 +114,24 @@ return [
 
 ## Events
 
-`thedrama\craftsesame\services\AuthenticationService` triggers these events:
+Sesame dispatches these Laravel events. Listeners can change the public properties.
 
-| Constant | Event class | Use |
+| Event class | When | Use |
 |---|---|---|
-| `EVENT_REGISTER_ALLOWED_HOSTS_EVENT` | `RegisterAllowedHostsEvent` | Modify the allowed hosts (`$event->hosts`). |
-| `EVENT_MODIFY_TEMPLATE_EVENT` | `ModifyTemplateEvent` | Modify the rendered email HTML (`$event->template`). |
-| `EVENT_BEFORE_SEND_MAIL_EVENT` | `MailEvent` | Modify the email message before it is sent (`$event->mail`). |
-| `EVENT_AFTER_LOGIN_EVENT` | `LoginEvent` | React to a login (`$event->user`), or reject it by setting `$event->success` to `false`. |
+| `RegisterAllowedHostsEvent` | Before an email address is checked | Modify the allowed hosts (`$event->hosts`). |
+| `ModifyTemplateEvent` | After the login mail was rendered | Modify the email HTML (`$event->template`). |
+| `MailEvent` | Before the login mail is sent | Modify the mail (`$event->mail`, a Laravel mailable), e.g. its subject. |
+| `LoginEvent` | After a user was logged in | React to a login (`$event->user`), or reject it by setting `$event->success` to `false`. |
+
+All of them are in the `thedrama\craftsesame\events` namespace. Listen to them in a service provider:
 
 ```php
+use Illuminate\Support\Facades\Event;
 use thedrama\craftsesame\events\RegisterAllowedHostsEvent;
-use thedrama\craftsesame\services\AuthenticationService;
-use yii\base\Event;
 
-Event::on(
-    AuthenticationService::class,
-    AuthenticationService::EVENT_REGISTER_ALLOWED_HOSTS_EVENT,
-    function (RegisterAllowedHostsEvent $event) {
-        $event->hosts[] = 'example.org';
-    }
-);
+Event::listen(function (RegisterAllowedHostsEvent $event) {
+    $event->hosts[] = 'example.org';
+});
 ```
 
 ## Upgrading from 1.x to 2.x
@@ -136,8 +139,14 @@ Event::on(
 1. Upgrade your project to Craft 6 (see [Upgrading to Craft 6](https://craftcms.com/docs/6.x/upgrade.html)).
 2. Require Sesame 2.x: `composer require thedrama/craft-sesame:^2.0 -W`
 3. Move your site templates (including `sesame/login`) to `resources/views/`, and a `config/sesame.php` to `config/craft/sesame.php`.
+4. Update your event listeners: they are Laravel events now (see [Events](#events)). The `AuthenticationService::EVENT_*` constants and `yii\base\Event::on()` no longer work.
+5. Update your overrides of Sesame's templates, if you have any:
+   - `{% do view.registerAssetBundle('thedrama\\craftsesame\\assetbundles\\FormAsset') %}` → `{% do craft.sesame.registerAssets('form') %}` (`FrontendAsset` → `'frontend'`)
+   - `craft.app.session.getFlash('mail')` → `session('mail')`
+   - `craft.app.session.getAllFlashes(true)` → `craft.sesame.toasts`
+   - `craft.app.request.csrfToken` / `craft.app.config.general.csrfTokenName` → `csrfInput()`, or `csrf_token()` and `_token`
 
-Sesame 2.x has no database changes compared to 1.x. Its templates, settings and events are unchanged.
+Sesame 2.x has no database changes compared to 1.x, so existing settings, users and login links keep working. The login form keeps posting to `sesame/sesame/register` and `sesame/sesame/login`, and the login links keep the `/sesame/<token>` URL.
 
 ## Development
 

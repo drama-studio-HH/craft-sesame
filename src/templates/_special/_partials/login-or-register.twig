@@ -1,9 +1,9 @@
-{% do view.registerAssetBundle('thedrama\\craftsesame\\assetbundles\\FormAsset') %}
+{% do craft.sesame.registerAssets('form') %}
 
 {% set applyFloatLabels = applyFloatLabels ?? true %}
 {% set renderFlashes = renderFlashes ?? false %}
 {% set toastBg = toastBg ?? '' %}
-{% set mail = craft.app.session.getFlash('mail', '', true) %}
+{% set mail = session('mail') ?? '' %}
 
 <div class="sesame-login-container{% if applyFloatLabels %} float-labels{% endif %}"{% if mail %} data-mail-entered{% endif %}>
     <div class="content">
@@ -45,8 +45,7 @@
     </div>
     {% if renderFlashes %}
         <div class="toast-container">
-            {% set flashes = craft.app.session.getAllFlashes(true) %}
-            {% for key, message in flashes %}
+            {% for key, message in craft.sesame.toasts %}
                 <span class="toast" data-toast-key="{{ key }}"{% if toastBg %} data-toast-bg="{{ toastBg }}"{% endif %}>
                     {{ message }}
                 </span>

@@ -2,24 +2,37 @@
 
 namespace thedrama\craftsesame\records;
 
-use craft\db\ActiveRecord;
+use CraftCms\Cms\Shared\BaseModel;
 
-// see migrations/Install.php for which fields this record has
 /**
+ * The settings of one site (see database/migrations/Install.php for the table).
+ *
  * @property int $id
  * @property int $siteId
  * @property bool $allowUserRegistration
- * @property string|null $allowedHosts
- * @property string $logoSource
- * @property int $lifetime
+ * @property string|null $allowedHosts one host per line
+ * @property string $logoSource JSON, e.g. `{"type":"asset","elements":["12"]}`
+ * @property int $lifetime in seconds
  * @property string|null $redirectUrl
- * @property string $dateCreated
- * @property string $dateUpdated
  */
-class SettingsRecord extends ActiveRecord
+class SettingsRecord extends BaseModel
 {
-    public static function tableName(): string
+    public const string TABLE = 'sesame_settings';
+
+    protected $table = self::TABLE;
+
+    protected $attributes = [
+        'allowUserRegistration' => true,
+        'logoSource' => '{"type":"asset"}',
+        'lifetime' => 15 * 60,
+    ];
+
+    protected function casts(): array
     {
-        return '{{%sesame_settings}}';
+        return [
+            'siteId' => 'integer',
+            'allowUserRegistration' => 'boolean',
+            'lifetime' => 'integer',
+        ];
     }
 }

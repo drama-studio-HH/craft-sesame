@@ -2,116 +2,107 @@
 
 namespace thedrama\craftsesame\controllers;
 
-use Craft;
-use craft\web\Controller;
-use thedrama\craftsesame\base\AlreadyLoggedInControllerTrait;
+use CraftCms\Cms\Http\RespondsWithFlash;
+use CraftCms\Cms\View\TemplateMode;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 use thedrama\craftsesame\records\AuthenticationRecord;
-use thedrama\craftsesame\Sesame;
-use yii\web\BadRequestHttpException;
-use yii\web\Response;
+use thedrama\craftsesame\services\AuthenticationService;
+use Throwable;
+use function CraftCms\Cms\pageTemplate;
+use function CraftCms\Cms\t;
 
-class SesameController extends Controller
+/**
+ * The login form's actions and the page of the login link (see routes/actions.php and routes/web.php).
+ * Users who are already logged in are redirected before any of these run.
+ */
+class SesameController
 {
-    // prevent a logged-in user's request from being processed
-    use AlreadyLoggedInControllerTrait;
+    use RespondsWithFlash;
 
-    protected int|bool|array $allowAnonymous = [
-        'register',
-        'login',
-        'login-template',
-    ];
+    public function __construct(
+        private readonly AuthenticationService $authService,
+    ) {
+    }
 
-    public function actionRegister(): ?Response
+    // request a login link, registering a new user if needed
+    public function register(Request $request): RedirectResponse
     {
-        $this->requirePostRequest();
+        $email = trim((string)($request->input('email') ?: $request->input('previousEmail')));
 
-        $email = $this->request->getBodyParam('email');
-        if (!$email) {
-            $email = $this->request->getBodyParam('previousEmail');
-        }
-
-        if (!$email) {
-            throw new BadRequestHttpException("Request missing required body param");
-        }
-
-        /** @var \thedrama\craftsesame\services\AuthenticationService $authService */
-        $authService = Sesame::getInstance()->authenticationService;
+        abort_if($email === '', 400, 'Request missing required body param');
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            return $this->redirectToPostedUrl(null, 'sesame/register-failure');
+            return $this->failure();
         }
 
-        // check if the user is allowed to register
-        $loginResponse = $authService->requestLogin($email);
+        // check if the user is allowed to log in or register
+        $loginResponse = $this->authService->requestLogin($email);
 
-        if ($loginResponse->success) {
+        if (!$loginResponse->success) {
+            return $this->failure();
+        }
+
+        try {
             // if the requested user does not exist, we will create it
-            if (!$loginResponse->user) {
-                // new users need a password, so set a new password
-                // also disable activation email, since we will send an email anyway
-                // Craft 6: users/save-user is a Laravel controller, and the Yii2 adapter forwards the
-                // Laravel request's POST data to it, so the params have to be merged into that request
-                request()->merge([
-                    // if the user is ever meant to log in with a password, they will need to request a new password eventually...
-                    'password' => $authService->getToken(16),
-                    'sendActivationEmail' => false,
-                ]);
-                // execute Craft's native save-user action
-                Craft::$app->runAction('users/save-user');
+            if (!$loginResponse->user && !$this->authService->registerUser($email)) {
+                return $this->failure();
             }
 
-            // persist the authentication request in the database
-            $authService->storeAuth($email);
+            // persist the authentication request in the database, and send the mail
+            $this->authService->storeAuth($email);
+        } catch (Throwable $e) {
+            report($e);
 
-            Craft::$app->getSession()->setFlash('register__success', Craft::t('sesame', 'Your login request was handled successfully. If an account with the specified email exists, a mail will be sent to it.'));
-            Craft::$app->getSession()->setFlash('mail', $email);
-
-            return $this->redirectToPostedUrl();
+            return $this->failure();
         }
 
-        Craft::$app->getSession()->setFlash('register__danger', Craft::t('sesame', 'Unfortunately we could not process your request. Please try again later, or with a different mail.'));
+        session()->flash('register__success', t('Your login request was handled successfully. If an account with the specified email exists, a mail will be sent to it.', category: 'sesame'));
+        session()->flash('mail', $email);
 
-        return $this->redirectToPostedUrl();
+        return $this->redirectBack();
     }
 
-    // render template for user to confirm their login
-    public function actionLoginTemplate(string $token): ?Response
+    // render the page where the user confirms their login
+    public function show(string $token): Response
     {
-        /** @var \thedrama\craftsesame\services\AuthenticationService $authService */
-        $authService = Sesame::getInstance()->authenticationService;
-
-        $authRecord = AuthenticationRecord::findOne(['token' => $token]);
-
-        // check if we have a request with such a token
-        $loginResponse = $authService->handleAuthRequest($authRecord);
+        $loginResponse = $this->authService->handleAuthRequest(AuthenticationRecord::findByToken($token));
 
         if ($loginResponse->success) {
-            return $this->renderTemplate('sesame/login', ['token' => $token, 'renderFlashes' => false]);
-        } else {
-            // if we have any errors, they will be passed to the template
-            return $this->renderTemplate('sesame/login-failure', ['errors' => $loginResponse->errors]);
+            return response(pageTemplate('sesame/login', ['token' => $token, 'renderFlashes' => false], TemplateMode::Site));
         }
+
+        // if we have any errors, they will be passed to the template
+        return response(pageTemplate('sesame/login-failure', ['errors' => $loginResponse->errors], TemplateMode::Site));
     }
 
-    public function actionLogin(): ?Response
+    public function login(Request $request): Response
     {
-        $this->requirePostRequest();
-
-        $token = $this->request->getRequiredBodyParam('token');
-
-        /** @var \thedrama\craftsesame\services\AuthenticationService $authService */
-        $authService = Sesame::getInstance()->authenticationService;
-
-        $authRecord = AuthenticationRecord::findOne(['token' => $token]);
+        $token = $request->validate(['token' => ['required', 'string']])['token'];
+        $authRecord = AuthenticationRecord::findByToken($token);
 
         // check if we have a request with such a token
-        $loginResponse = $authService->handleAuthRequest($authRecord);
+        $loginResponse = $this->authService->handleAuthRequest($authRecord);
 
-        if ($loginResponse->success && $authService->login($authRecord)) {
-            return $this->redirect($loginResponse->redirectUrl);
-        } else {
-            // if we have any errors, they will be passed to the template
-            return $this->renderTemplate('sesame/login-failure', ['errors' => $loginResponse->errors]);
+        if ($loginResponse->success && $authRecord && $this->authService->login($authRecord)) {
+            return redirect($loginResponse->redirectUrl);
         }
+
+        // if we have any errors, they will be passed to the template
+        return response(pageTemplate('sesame/login-failure', ['errors' => $loginResponse->errors], TemplateMode::Site));
+    }
+
+    private function failure(): RedirectResponse
+    {
+        session()->flash('register__danger', t('Unfortunately we could not process your request. Please try again later, or with a different mail.', category: 'sesame'));
+
+        return $this->redirectBack();
+    }
+
+    // back to the posted `redirect` URL, or to the page with the login form
+    private function redirectBack(): RedirectResponse
+    {
+        return redirect()->to($this->getPostedRedirectUrl() ?? url()->previous());
     }
 }

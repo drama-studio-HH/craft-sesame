@@ -2,23 +2,20 @@
 
 namespace thedrama\craftsesame\services;
 
-use Craft;
-use craft\base\Component;
-use craft\helpers\Template;
+use CraftCms\Cms\View\TemplateMode;
 use Twig\Markup;
+use function CraftCms\Cms\template;
 
-class RenderService extends Component
+class RenderService
 {
     // render the login form as Twig Markup
     public function renderLoginForm(array $variables): Markup
     {
-        $template = Craft::$app->getView()->renderTemplate('sesame/_partials/login-or-register', $variables);
-        return Template::raw($template);
+        return new Markup(template('sesame/_partials/login-or-register', $variables, TemplateMode::Site), 'UTF-8');
     }
 
     public function renderLoginButton(array $variables): Markup
     {
-        $template = Craft::$app->getView()->renderTemplate('sesame/login-now', $variables);
-        return Template::raw($template);
+        return new Markup(template('sesame/login-now', $variables, TemplateMode::Site), 'UTF-8');
     }
 }

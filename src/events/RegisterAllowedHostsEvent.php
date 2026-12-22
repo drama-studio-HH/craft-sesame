@@ -2,9 +2,16 @@
 
 namespace thedrama\craftsesame\events;
 
-use craft\base\Event;
-
-class RegisterAllowedHostsEvent extends Event
+/**
+ * Dispatched before an email address is checked against the allowed hosts.
+ * Listeners can change `$hosts`; an empty list allows every host.
+ */
+class RegisterAllowedHostsEvent
 {
-    public ?array $hosts = null;
+    /** @param string[] $hosts */
+    public function __construct(
+        public array $hosts = [],
+        public readonly ?string $email = null,
+    ) {
+    }
 }

@@ -26,8 +26,7 @@
   ],
   "require": {
     "php": "^8.5",
-    "craftcms/cms": "^6.0.0-beta.5",
-    "craftcms/yii2-adapter": "^6.0.0-beta.5"
+    "craftcms/cms": "^6.0.0-beta.5"
   },
   "require-dev": {
     "craftcms/ecs": "dev-main",
@@ -59,7 +58,6 @@
       "php": "8.5"
     },
     "allow-plugins": {
-      "yiisoft/yii2-composer": true,
       "craftcms/plugin-installer": true
     }
   }

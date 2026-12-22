@@ -2,11 +2,16 @@
 
 namespace thedrama\craftsesame\models;
 
-use craft\base\Model;
-
-class AuthenticationResponse extends Model
+/**
+ * Whether a login link can be used, with the reasons if not.
+ */
+final readonly class AuthenticationResponse
 {
-    public bool $success = false;
-    public array $errors = [];
-    public string $redirectUrl;
+    /** @param array<array{message: string}> $errors */
+    public function __construct(
+        public bool $success = false,
+        public array $errors = [],
+        public ?string $redirectUrl = null,
+    ) {
+    }
 }

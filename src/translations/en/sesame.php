@@ -23,4 +23,13 @@ return [
     'Your login request was handled successfully. If an account with the specified email exists, a mail will be sent to it.' => 'Your login request was handled successfully. If an account with the specified email exists, a mail will be sent to it.',
     'Click here to log in now.' => 'Click here to log in now.',
     'Log in now' => 'Log in now',
+    'Whether new users should be allowed to register using the login form or not.' => 'Whether new users should be allowed to register using the login form or not.',
+    "Enter the URL which users should be redirected to after successfully logging in. Defaults to the `postLoginRedirect` general configuration, or the current site's base URL." => "Enter the URL which users should be redirected to after successfully logging in. Defaults to the `postLoginRedirect` general configuration, or the current site's base URL.",
+    'Settings saved.' => 'Settings saved.',
+    'Couldn’t save the settings.' => 'Couldn’t save the settings.',
+    'The specified token does not exist.' => 'The specified token does not exist.',
+    'The specified token is already used.' => 'The specified token is already used.',
+    'The specified token is expired.' => 'The specified token is expired.',
+    'Unfortunately, we could not process your login request. Please fix any of the following errors:' => 'Unfortunately, we could not process your login request. Please fix any of the following errors:',
+    'Allow user registration' => 'Allow user registration',
 ];

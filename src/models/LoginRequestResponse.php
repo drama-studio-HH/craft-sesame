@@ -2,11 +2,16 @@
 
 namespace thedrama\craftsesame\models;
 
-use craft\base\Model;
-use craft\elements\User;
+use CraftCms\Cms\User\Elements\User;
 
-class LoginRequestResponse extends Model
+/**
+ * Whether an email address may request a login link, and its user if one exists.
+ */
+final readonly class LoginRequestResponse
 {
-    public bool $success = false;
-    public ?User $user = null;
+    public function __construct(
+        public bool $success = false,
+        public ?User $user = null,
+    ) {
+    }
 }
