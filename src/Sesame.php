@@ -4,6 +4,7 @@ namespace thedrama\craftsesame;
 
 use CraftCms\Cms\Edition;
 use CraftCms\Cms\Plugin\Plugin;
+use CraftCms\Cms\Support\Facades\I18N;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\Twig\Variables\CraftVariable;
 use Override;
@@ -11,6 +12,9 @@ use thedrama\craftsesame\services\AuthenticationService;
 use thedrama\craftsesame\services\RenderService;
 use thedrama\craftsesame\services\SettingsService;
 use thedrama\craftsesame\variables\Sesame as SesameVariable;
+use Yiisoft\Translator\CategorySource;
+use Yiisoft\Translator\IntlMessageFormatter;
+use Yiisoft\Translator\Message\Php\MessageSource;
 
 /**
  * Sesame plugin: password-less login with magic links.
@@ -54,6 +58,16 @@ class Sesame extends Plugin
     {
         // craft.sesame
         CraftVariable::macro('sesame', fn() => new SesameVariable());
+
+        // the project's `lang/<locale>/sesame.php` overrides Sesame's own translations, as `translations/` did on Craft 5
+        // (added after the plugin's own source, which Craft registers before boot(), and the last added source wins)
+        if (is_dir(lang_path())) {
+            I18N::addCategorySources(new CategorySource(
+                name: $this->t9nCategory ?? $this->handle,
+                reader: new MessageSource(lang_path()),
+                formatter: new IntlMessageFormatter(),
+            ));
+        }
     }
 
     #[Override]
