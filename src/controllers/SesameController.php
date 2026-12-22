@@ -49,11 +49,13 @@ class SesameController extends Controller
             if (!$loginResponse->user) {
                 // new users need a password, so set a new password
                 // also disable activation email, since we will send an email anyway
-                $this->request->setBodyParams(array_merge($this->request->getBodyParams(), [
+                // Craft 6: users/save-user is a Laravel controller, and the Yii2 adapter forwards the
+                // Laravel request's POST data to it, so the params have to be merged into that request
+                request()->merge([
                     // if the user is ever meant to log in with a password, they will need to request a new password eventually...
                     'password' => $authService->getToken(16),
                     'sendActivationEmail' => false,
-                ]));
+                ]);
                 // execute Craft's native save-user action
                 Craft::$app->runAction('users/save-user');
             }

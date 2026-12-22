@@ -5,6 +5,7 @@ namespace thedrama\craftsesame\services;
 use Craft;
 use craft\elements\User;
 use DateTime;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use thedrama\craftsesame\events\LoginEvent;
 use thedrama\craftsesame\events\MailEvent;
 use thedrama\craftsesame\events\ModifyTemplateEvent;
@@ -14,6 +15,7 @@ use thedrama\craftsesame\models\LoginRequestResponse;
 use thedrama\craftsesame\records\AuthenticationRecord;
 use thedrama\craftsesame\Sesame;
 use yii\base\Component;
+use function CraftCms\Cms\craftAuth;
 
 class AuthenticationService extends Component
 {
@@ -153,7 +155,12 @@ class AuthenticationService extends Component
     {
         $user = Craft::$app->getUsers()->getUserById($authRecord->userId);
 
-        $success = Craft::$app->getUser()->login($user);
+        // Craft 6: user elements no longer implement yii\web\IdentityInterface,
+        // so log in through Craft's Laravel auth guard (as Craft's own login controller does)
+        $guard = craftAuth();
+        $success = $user !== null
+            && $guard instanceof StatefulGuard
+            && $guard->loginUsingId($user->id) !== false;
 
         $loginEvent = new LoginEvent([
             'user' => $user,
@@ -176,8 +183,8 @@ class AuthenticationService extends Component
         }
 
         // log the user out if they were successfully logged in but deemed a failure by an event
-        if (Craft::$app->getUser()->getIdentity()) {
-            Craft::$app->getUser()->logout();
+        if ($guard instanceof StatefulGuard && $guard->check()) {
+            $guard->logout();
         }
 
         // TODO: decide if logging the user in but failing to do so should consume the token
