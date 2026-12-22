@@ -9,10 +9,12 @@ use yii\web\Response;
 
 class SettingsController extends Controller
 {
-    protected array|int|bool $allowAnonymous = true;
-
     public function actionSettings(): Response
     {
+        // admins only; `false`: the settings are stored in the database, not in the project config,
+        // so they can be edited where allowAdminChanges is disabled
+        $this->requireAdmin(false);
+
         $settings = Sesame::getInstance()->settingsService->getSettings();
 
         // render the control panel settings
@@ -23,6 +25,7 @@ class SettingsController extends Controller
 
     public function actionSaveSettings(): Response
     {
+        $this->requireAdmin(false);
         $this->requirePostRequest();
         $bodySettings = $this->request->getRequiredBodyParam('settings');
         $settingsService = Sesame::getInstance()->settingsService;
